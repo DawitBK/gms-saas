@@ -18,23 +18,29 @@
  *   node scripts/prepare-fresh.js --dry-run        # Logs what it would do but makes no changes
  *
  * SAFETY GUARD:
- *   Requires ALLOW_HARD_DB_RESET=true in your .env / environment.
+ *   Requires ALLOW_HARD_DB_RESET=true in your .env / environment, AND the shared guard (src/core/db/config/destructive-guard.js):
+ *   against anything that could be real data (a database named like "prod", such as the mirror's gmsprod, or a remote server) it is a
+ *   dry run until --execute, and needs I_UNDERSTAND_THIS_DESTROYS=<database>, a verified dump newer than 24 hours (or --dump-first)
+ *   and, for live data, I_UNDERSTAND_THIS_IS_LIVE_DATA=<database>.
+ *   npm name: `db:destroy-schema-and-migrate` (it was `db:prepare-fresh`, which read like a setup command).
  */
 
 const path = require('path');
 const { spawnSync } = require('child_process');
-const dotenv = require('dotenv');
 const { Client } = require('pg');
+const guardLib = require('../src/core/db/config/destructive-guard');
 
 const backendRoot = path.resolve(__dirname, '..');
-dotenv.config({ path: path.join(backendRoot, '.env') });
-dotenv.config({ path: path.join(backendRoot, '.env.development'), override: true });
+// Same layering as before (.env, then .env.development on top). While the mirror runs, .env.development IS the mirror env, whose
+// database is `gmsprod`: the guard below sees that by the database name, not by NODE_ENV.
+guardLib.loadEnv('development');
 
 const isYes = (value) => ['1', 'true', 'yes', 'y'].includes(String(value || '').toLowerCase());
 
 const args = new Set(process.argv.slice(2));
 const skipMigrate = args.has('--skip-migrate');
 const dryRun = args.has('--dry-run');
+let guardRun = null; // set in main(); finish() prints the row-count difference
 
 const banner = () => {
   console.log('');
@@ -132,6 +138,15 @@ const main = async () => {
     console.log('[prepare-fresh] Dry run mode active — no destructive changes will be made.\n');
   }
 
+  // The shared guard decides, from the REAL database name and host, whether this is a protected target. A protected one is a dry run
+  // until --execute and needs the confirmation, a verified dump and the row-count log (see the header).
+  guardRun = await guardLib.guard({
+    script: 'destroy-schema-and-migrate',
+    level: guardLib.LEVELS.DROP_ALL,
+    summary: 'DROPS THE WHOLE public SCHEMA (every table and all data) and migrates',
+  });
+  if (!guardRun.execute) return;
+
   await resetSchema();
 
   if (!skipMigrate && !dryRun) {
@@ -145,10 +160,15 @@ const main = async () => {
   }
 
   console.log('\n[prepare-fresh] ✅ Preparation complete.');
+  if (guardRun && !dryRun) await guardRun.finish();
   printNextSteps();
 };
 
 main().catch((error) => {
+  if (error && error.name === 'GuardRefusal') {
+    console.error(error.message);
+    process.exit(2);
+  }
   console.error('\n[prepare-fresh] ❌ Fatal Error:', error.message || error);
   process.exit(1);
 });

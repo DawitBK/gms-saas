@@ -25,6 +25,48 @@
 
 ---
 
+## Live update: GMS frontend to Next.js 16.4.6 (pending, owner-approved; written 2026-12-09)
+
+**Why.** The live GMS frontend was built on Next 16.4.0, which carries critical advisories (remote code execution), and a build on the old lockfile now refuses to finish. The repository now pins `next` to exactly `16.4.6` in `frontend/package.json` (no `^`), the lockfile resolves 16.4.6, and `ws` is held at 8.23.1 or later (an advisory found on 2026-12-09 in the socket.io chain, in the frontend and in the backend). A CI gate keeps it that way: `node tools/check-next-pin.js` (exact pin, lockfile in step), `npm audit --audit-level=high` in `frontend/` and `npm audit --omit=dev --audit-level=high` in `backend/` fail the build.
+**What it touches on the server.** Only the GMS **frontend** (stopped, rebuilt, started). The GMS backend and worker, the database (`gmsprod`), Apache, SSO, DMS and DCC keep running. **No migration, no `.env.production` change, no seed, no script from "Destructive commands" below.** The backend's two dependency changes (`ws`, `engine.io` patch versions) take effect only at the next backend rebuild and restart, which this update does not need; when you do restart the backend, do it in the same window as another release, with the row-count proof below.
+**This was proven on the owner's PC only, never on the live server** (no agent can reach it): `npm ci` dry run, type check, lint (0 errors), `npm run build` and `npm run build:mirror` exit 0 and stamp the fingerprint, `npm audit` reports 0 vulnerabilities at every severity in `frontend/` and 0 production vulnerabilities in `backend/`.
+
+Do this only when the owner says "go". PowerShell, `$R = "B:\COMPANY_SYSTEMS"`.
+
+```powershell
+$R = "B:\COMPANY_SYSTEMS"; $G = "$R\GMS"; $day = Get-Date -Format yyyy-MM-dd; $B = "B:\EXAMPLECORP-BACKUP\predeploy-$day"
+# 0. Read-only: the tree must be clean, on main, and only behind origin.
+git -C $G status -sb                     # anything modified: STOP, tell the owner
+git -C $G fetch origin main; git -C $G log --oneline HEAD..origin/main      # the pin commit must be listed
+node -p "require('$G/frontend/node_modules/next/package.json').version"   # expect 16.4.0 now; write it down
+git -C $G log -1 --oneline               # ROLLBACK POINT: write this id down
+New-Item -ItemType Directory -Force $B | Out-Null; Copy-Item "$G\frontend\.env.production" "$B\gms-frontend.env.production"
+# GMS data is untouchable. Row counts of gmsprod BEFORE (read-only query; see "STANDING SAFEGUARDS" in ..\SERVER-DEPLOYMENT-TODO.md):
+#   psql -U postgres -d gmsprod -At -c "select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text::int from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by 1" > "$B\gms-counts-before.txt"
+
+# 1. Stop ONLY the GMS frontend (the process listening on 7201 and its cmd /k console). Check nothing else changes:
+Get-NetTCPConnection -State Listen -LocalPort 7201 -ErrorAction SilentlyContinue   # must be empty after the stop
+# 2. Keep the old build for rollback (a rebuild on the old lockfile cannot finish), then pull, install, build.
+Rename-Item "$G\frontend\.next" ".next.before-16-4-6"
+git -C $G pull --ff-only
+Set-Location "$G\frontend"; npm ci --include=dev
+node -p "require('./node_modules/next/package.json').version"      # MUST print 16.4.6 (read the file, not `npm ls`)
+node ..\tools\check-next-pin.js                                    # prints: next 16.4.6 is pinned exactly ...
+npm run build                                                       # exit 0, ends with: [build-fingerprint] stamped .env.production
+# A route table followed by "SecurityFatalError" means the install did not take: do NOT start the frontend; go to Rollback.
+# 3. Start it exactly as production-start.bat does (hidden, through WMI, log in B:\EXAMPLECORP-BACKUP\logs). Do not edit .env.production at any point (the fingerprint check refuses a changed file).
+# 4. Verify (within a minute):
+Get-NetTCPConnection -State Listen -LocalPort 7201
+curl.exe -k --resolve portal.examplecorp.com:443:127.0.0.1 -s -o NUL -w "%{http_code}`n" https://portal.examplecorp.com/gms/login        # 200
+curl.exe -k --resolve portal.examplecorp.com:443:127.0.0.1 -s -o NUL -w "%{http_code}`n" https://portal.examplecorp.com/gms/select-role   # 200 (or a redirect to sign-in)
+# then repeat the row-count query into "$B\gms-counts-after.txt" and compare: it must be IDENTICAL for this update (nothing writes to the database).
+```
+
+**Rollback (frontend only, no data involved).** Stop the GMS frontend as in step 1, then `Remove-Item -Recurse -Force "$G\frontend\.next"; Rename-Item "$G\frontend\.next.before-16-4-6" ".next"`, `git -C $G checkout <the id written down in step 0>` (never `git reset --hard`), start it the way `production-start.bat` does. Do **not** run `npm ci` or `npm run build` on the old commit: that build fails at its last step on Next 16.4.0. The old build keeps serving (with the known advisories) until the update is retried. After a successful update and the owner's check, delete `.next.before-16-4-6`.
+**Stop and tell the owner when:** `git status` lists modified files; the pull aborts; the installed version file does not say 16.4.6; the build does not stamp the fingerprint; any row count differs.
+
+---
+
 ## 1. Initial Server Setup
 
 ### Prerequisites

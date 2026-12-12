@@ -205,6 +205,16 @@ export function ManagementPanel() {
     );
   }, [derivedHostStats, hostData]);
 
+  // Escape closes the panel, the keyboard twin of clicking the backdrop.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, close]);
+
   if (!isOpen) return null;
 
   const isLoading = isLoadingGuest || isLoadingHost || isLoadingVisit;
@@ -233,6 +243,8 @@ export function ManagementPanel() {
     <div className="fixed inset-0 z-[100] flex justify-end overflow-hidden">
       {/* Backdrop */}
       <div
+        aria-hidden="true"
+        role="presentation"
         className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity animate-in fade-in duration-300"
         onClick={close}
       />

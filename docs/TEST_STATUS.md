@@ -5,7 +5,7 @@
 | Metric | Result |
 |---|---|
 | Product | GMS |
-| Test suites | 90 passed / 90 total |
-| Tests | 829 passed / 829 total |
+| Test suites | 92 passed / 92 total |
+| Tests | 862 passed / 862 total |
 | Failed | 0 |
 | Status | PASS |

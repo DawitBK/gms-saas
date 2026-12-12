@@ -1,19 +1,10 @@
-const fs = require('fs');
-const path = require('path');
-const dotenv = require('dotenv');
+const guardLib = require('../src/core/db/config/destructive-guard');
 
 const mode = process.argv[2] || process.env.NODE_ENV || 'development';
-const rootDir = path.resolve(__dirname, '..');
-const envFiles = ['.env', `.env.${mode}`];
 
 process.env.NODE_ENV = mode;
-
-for (const envFile of envFiles) {
-  const envPath = path.join(rootDir, envFile);
-  if (fs.existsSync(envPath)) {
-    dotenv.config({ path: envPath, override: true });
-  }
-}
+// Production reads .env.production ONLY (it used to layer `.env` under it, the one pattern this platform forbids).
+guardLib.loadEnv(mode);
 
 const { sequelize } = require('../dist/infrastructure/database/sequelize');
 
@@ -35,6 +26,15 @@ function isWeekday(date) {
 }
 
 async function main() {
+  // Adds up to ~30 days of bookable slots for EVERY active host: against a real database that is invented availability.
+  const g = await guardLib.guard({
+    script: 'seed-time-slots',
+    level: guardLib.LEVELS.MODIFIES,
+    summary: 'inserts synthetic bookable time slots for every active host',
+  });
+  if (!g.execute) {
+    return;
+  }
   await sequelize.authenticate();
 
   const [hosts] = await sequelize.query(`
@@ -108,11 +108,20 @@ async function main() {
     `Seeded ${inserted} time slot(s) across ${hosts.length} active host(s) ` +
       `for ${WORKING_DAYS_TO_SEED} weekday(s) with ${SLOT_INTERVAL_MINUTES}-minute intervals.`
   );
+  await g.finish();
   await sequelize.close();
 }
 
-main().catch(async (error) => {
+main().then(() => process.exit(0), async (error) => {
+  try {
+    await sequelize.close();
+  } catch {
+    /* ignore */
+  }
+  if (error && error.name === 'GuardRefusal') {
+    console.error(error.message);
+    process.exit(2);
+  }
   console.error('Failed to seed time slots:', error);
-  await sequelize.close();
   process.exit(1);
 });

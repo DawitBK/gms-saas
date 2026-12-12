@@ -22,6 +22,8 @@
 
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../src/infrastructure/database/sequelize';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const guardLib = require('../src/core/db/config/destructive-guard');
 
 const CANDIDATES = `
   FROM hosts h
@@ -39,7 +41,13 @@ const CANDIDATES = `
 `;
 
 async function main(): Promise<void> {
-  const apply = process.argv.includes('--apply');
+  const g = await guardLib.guard({
+    script: 'hosts-deactivate-nonhosts',
+    level: guardLib.LEVELS.MODIFIES,
+    dryRunByDefault: true,
+    summary: 'sets hosts.active = false for host records whose person holds no host role',
+  });
+  const apply: boolean = g.execute;
   await sequelize.authenticate();
   const dbName = (sequelize.config as { database?: string }).database;
   console.log(`Database: ${dbName}  (NODE_ENV=${process.env.NODE_ENV})`);
@@ -64,11 +72,16 @@ async function main(): Promise<void> {
     ];
     console.log(`Deactivated: ${meta?.rowCount ?? 'unknown number of'} host record(s).`);
   }
+  await g.finish();
   await sequelize.close();
 }
 
 main().catch(async (err) => {
-  console.error(err);
   await sequelize.close().catch(() => undefined);
+  if (err && err.name === 'GuardRefusal') {
+    console.error(err.message);
+    process.exit(2);
+  }
+  console.error(err);
   process.exit(1);
 });

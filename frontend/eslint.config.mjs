@@ -23,10 +23,14 @@ const eslintConfig = [
     // with "could not find plugin".
     files: ['**/*.{js,jsx,mjs,ts,tsx,mts,cts}'],
     rules: {
-      // Carried over from .eslintrc.json. `warn`, not `error`: these predate
-      // the rule and are tracked rather than gating the build.
-      'jsx-a11y/click-events-have-key-events': 'warn',
-      'jsx-a11y/no-static-element-interactions': 'warn',
+      // Errors since 2026-12-12, when the last three click-only elements gained
+      // keyboard support (the two import drop zones, the panel backdrop).
+      'jsx-a11y/click-events-have-key-events': 'error',
+      'jsx-a11y/no-static-element-interactions': 'error',
+      // next.config.js sets `images.unoptimized: true` for the whole app (the
+      // frontend is served under /gms and images go through assetPath()), so
+      // next/image would add nothing over <img>; the rule only reported noise.
+      '@next/next/no-img-element': 'off',
     },
   },
   {

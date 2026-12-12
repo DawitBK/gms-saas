@@ -23,11 +23,15 @@ const nodeEnv = process.env.NODE_ENV || 'development';
 // Today `.env.production` does define all five DB_* keys, so this changes no
 // resolved value — it makes the guarantee designed rather than accidental.
 // ---------------------------------------------------------------------------
-const envFiles =
-  nodeEnv === 'production' ? ['.env.production'] : ['.env', `.env.${nodeEnv}`];
+// GMS_ENV_FILE (the test seam of destructive-guard.js) replaces the lot so the tests can aim the real scripts at a scratch database.
+const envFiles = process.env.GMS_ENV_FILE
+  ? [path.resolve(process.env.GMS_ENV_FILE)]
+  : nodeEnv === 'production'
+    ? ['.env.production']
+    : ['.env', `.env.${nodeEnv}`];
 
 for (const envFile of envFiles) {
-  const envPath = path.join(rootDir, envFile);
+  const envPath = path.isAbsolute(envFile) ? envFile : path.join(rootDir, envFile);
   if (fs.existsSync(envPath)) {
     dotenv.config({ path: envPath, override: true, quiet: true });
   } else if (nodeEnv === 'production') {
@@ -67,6 +71,19 @@ const common = {
       }
     : {}),
 };
+
+// sequelize-cli loads this file for EVERY command. A destructive one (undo, seed, drop) against a protected database is refused here
+// unless scripts/run-sequelize-cli*.js already ran the guard (backup, confirmation, row counts) and cleared it.
+require('./destructive-guard').assertCliClearance({
+  argv: process.argv,
+  target: {
+    database: common.database,
+    host: common.host,
+    port: common.port,
+    nodeEnv,
+    protected: require('./destructive-guard').isProtectedTarget({ nodeEnv, database: common.database, host: common.host }),
+  },
+});
 
 module.exports = {
   development: common,

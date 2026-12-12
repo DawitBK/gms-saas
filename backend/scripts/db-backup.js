@@ -76,17 +76,23 @@ try {
   console.log(`\n[SUCCESS] Backup completed successfully.`);
   console.log(`[FILE] ${filepath}`);
   
-  // Optional: Prune backups older than 30 days
-  const files = fs.readdirSync(backupDir);
+  // Prune this script's OWN dumps older than 30 days. Deleting is the one thing a backup script must not do loosely, so: only regular
+  // files named <db>_<mode>_<timestamp>.sql (what this script writes), never a directory or anything else that happens to sit in
+  // the folder (the DMS twin of this loop once called unlink on a folder), and the newest MIN_KEEP are always kept whatever their age.
+  const MIN_KEEP = 5;
+  const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const ownName = new RegExp(`^${escapeRe(dbName)}_${escapeRe(mode)}_.+\\.sql$`);
   const now = Date.now();
   const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-  
-  files.forEach(file => {
-    const fPath = path.join(backupDir, file);
-    const stats = fs.statSync(fPath);
-    if (now - stats.mtimeMs > thirtyDaysMs) {
-      fs.unlinkSync(fPath);
-      console.log(`[PRUNE] Deleted old backup: ${file}`);
+  const own = fs
+    .readdirSync(backupDir, { withFileTypes: true })
+    .filter((e) => e.isFile() && ownName.test(e.name))
+    .map((e) => ({ name: e.name, path: path.join(backupDir, e.name), mtimeMs: fs.statSync(path.join(backupDir, e.name)).mtimeMs }))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  own.slice(MIN_KEEP).forEach((f) => {
+    if (now - f.mtimeMs > thirtyDaysMs) {
+      fs.unlinkSync(f.path);
+      console.log(`[PRUNE] Deleted old backup: ${f.name}`);
     }
   });
 

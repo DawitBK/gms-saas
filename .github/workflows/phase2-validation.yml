@@ -39,6 +39,11 @@ jobs:
         working-directory: backend
       - run: npx tsc --noEmit
         working-directory: backend
+      # Shipped (non-dev) backend dependencies must have no high or critical advisory. The first
+      # run of this gate (2026-12-09) found three high ones in the socket.io chain (ws, engine.io).
+      - name: Backend audit (production dependencies, high and critical fail the build)
+        run: npm audit --omit=dev --audit-level=high
+        working-directory: backend
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
@@ -150,6 +155,14 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+        working-directory: frontend
+      # Next.js must be one exact version that matches the lockfile, and nothing high or critical may be
+      # installed. Until 2026-11-30 the live frontend ran Next 16.4.0 (critical advisories, and a build on it
+      # now refuses to finish) behind a `^16` range that no check could notice.
+      - name: Next.js pinned exactly and in step with the lockfile
+        run: node tools/check-next-pin.js
+      - name: Frontend audit (high and critical fail the build)
+        run: npm audit --audit-level=high
         working-directory: frontend
       - run: npm run lint
         working-directory: frontend

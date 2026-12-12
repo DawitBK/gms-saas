@@ -11,17 +11,19 @@
  * Booked slots, visits, rules and people are not touched, so nobody's appointment moves. Safe to re-run: once the zones are set, nothing is left.
  * DRY RUN BY DEFAULT: it prints, per office, how many rules, future unbooked slots (would be rebuilt) and future BOOKED slots (stay as they are,
  * so they may sit at the old hour; a person may want to check them) there are, and changes nothing unless --apply is given.
- * In production --apply also needs I_UNDERSTAND_THIS_CHANGES_SLOTS=<the database name>.
+ * Against production or a database named like "prod" --execute also needs I_UNDERSTAND_THIS_DESTROYS=<the database name> and a verified dump (see destructive-guard.js).
  *
  * Usage (from GMS/backend):
  *   dev:   node scripts/run-with-env.js development scripts/fix-office-timezones.ts            (dry run)
  *          node scripts/run-with-env.js development scripts/fix-office-timezones.ts --apply
  *   live:  node scripts/run-with-env.js production  scripts/fix-office-timezones.ts            (dry run first)
- *          I_UNDERSTAND_THIS_CHANGES_SLOTS=gmsprod node scripts/run-with-env.js production scripts/fix-office-timezones.ts --apply
+ *          I_UNDERSTAND_THIS_DESTROYS=gmsprod node scripts/run-with-env.js production scripts/fix-office-timezones.ts --apply
  * or `npm run offices:timezones[:prod] -- [--apply]`. Take a database backup before the first --apply on gmsprod.
  */
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../src/infrastructure/database/sequelize';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const guardLib = require('../src/core/db/config/destructive-guard');
 import { appConfig } from '../src/config/app.config';
 import { isValidTimeZone } from '../src/shared/time/zone';
 import { AvailabilityService } from '../src/modules/scheduling/availability.service';
@@ -36,18 +38,18 @@ interface OfficeRow {
 }
 
 async function main(): Promise<void> {
-  const apply = process.argv.includes('--apply');
+  const g = await guardLib.guard({
+    script: 'offices-timezones',
+    level: guardLib.LEVELS.MODIFIES,
+    dryRunByDefault: true,
+    summary: 'sets office time zones and REMOVES AND REWRITES the future unbooked slots of the offices it repairs',
+  });
+  const apply: boolean = g.execute;
   await sequelize.authenticate();
   const dbName = String((sequelize.config as { database?: string }).database ?? '');
   console.log(`Database: ${dbName}  (NODE_ENV=${process.env.NODE_ENV})`);
   console.log(`Business time zone: ${appConfig.businessTimezone}`);
   console.log(apply ? 'Mode: APPLY (zones and future unbooked slots will be changed)' : 'Mode: DRY RUN (nothing is changed; pass --apply)');
-
-  if (apply && appConfig.isProduction && process.env.I_UNDERSTAND_THIS_CHANGES_SLOTS !== dbName) {
-    console.error(`Refusing: in production, --apply needs I_UNDERSTAND_THIS_CHANGES_SLOTS=${dbName}`);
-    await sequelize.close();
-    process.exit(2);
-  }
 
   const offices = await sequelize.query<OfficeRow>(
     `SELECT o.id::text AS id, o.name, o.timezone,
@@ -74,11 +76,16 @@ async function main(): Promise<void> {
       console.log(`  #${o.id} ${o.name}: zone set to ${appConfig.businessTimezone}; ${rebuilt} rule(s) rebuilt`);
     }
   }
+  await g.finish();
   await sequelize.close();
 }
 
 main().catch(async (err) => {
-  console.error(err);
   await sequelize.close().catch(() => undefined);
+  if (err && err.name === 'GuardRefusal') {
+    console.error(err.message);
+    process.exit(2);
+  }
+  console.error(err);
   process.exit(1);
 });

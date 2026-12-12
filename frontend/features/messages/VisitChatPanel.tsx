@@ -30,11 +30,12 @@ export function VisitChatPanel({ visitId, canPost = true, className = '' }: Prop
     };
   }, [visitId]);
 
-  const messages = listQuery.data ?? [];
-
   const sorted = useMemo(
-    () => [...messages].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()),
-    [messages]
+    () =>
+      [...(listQuery.data ?? [])].sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      ),
+    [listQuery.data]
   );
 
   const handleSend = async () => {

@@ -56,6 +56,7 @@ for (const envFile of ['.env', `.env.${mode}`]) {
   const envPath = path.join(rootDir, envFile);
   if (fs.existsSync(envPath)) dotenv.config({ path: envPath, override: true });
 }
+const guardLib = require('../src/core/db/config/destructive-guard');
 
 const { sequelize } = require('../dist/infrastructure/database/sequelize');
 
@@ -1169,11 +1170,32 @@ async function cleanupSimulationData() {
 
 /* ---------- Main ---------- */
 async function main() {
+  const cleanupMode = String(process.env.SIMULATION_CLEANUP).toLowerCase() === 'true';
+  const target = guardLib.resolveTarget(process.env);
+  if (!cleanupMode && target.protected) {
+    // Generating thousands of invented guests and visits into a database that could be real has no legitimate use.
+    console.error(
+      `[sim] REFUSING: "${target.database}" on ${target.host}:${target.port} is a protected target (production, a database named like "prod", ` +
+        'or a remote server). The simulation writes thousands of fake guests and visits and is for development databases only.',
+    );
+    process.exit(2);
+  }
+  let guardRun = null;
+  if (cleanupMode) {
+    guardRun = await guardLib.guard({
+      script: 'simulate-cleanup',
+      level: guardLib.LEVELS.DELETES,
+      dryRunByDefault: false,
+      summary: 'deletes simulated visits, approvals, guests and their roles (e-mail addresses ending @simguest.et)',
+    });
+    if (!guardRun.execute) process.exit(0);
+  }
   await sequelize.authenticate();
   console.log('[sim] DB connected');
 
-  if (String(process.env.SIMULATION_CLEANUP).toLowerCase() === 'true') {
+  if (cleanupMode) {
     await cleanupSimulationData();
+    if (guardRun) await guardRun.finish();
     console.log('[sim] Cleanup complete. Exiting.');
     await sequelize.close();
     process.exit(0);
@@ -1195,7 +1217,15 @@ async function main() {
 }
 
 main().catch(async (err) => {
+  try {
+    await sequelize.close();
+  } catch {
+    /* ignore */
+  }
+  if (err && err.name === 'GuardRefusal') {
+    console.error(err.message);
+    process.exit(2);
+  }
   console.error('[sim] Fatal error:', err);
-  await sequelize.close();
   process.exit(1);
 });
