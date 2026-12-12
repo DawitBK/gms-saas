@@ -295,9 +295,13 @@ async function seedHostAvailability(infra) {
     // Mon-Fri Weekly
     for (let day = 1; day <= 5; day++) {
       await sequelize.query(
+        // The table has no unique constraint on a weekly rule, so ON CONFLICT DO NOTHING never fired and every run repeated the rule.
         `INSERT INTO recurring_availability (host_id, office_id, recurrence_type, day_of_week, start_time, end_time, is_available, created_at, updated_at)
-         VALUES (:hid, :oid, 'WEEKLY', :day, '08:00:00', '18:00:00', TRUE, NOW(), NOW())
-         ON CONFLICT DO NOTHING`,
+         SELECT :hid, :oid, 'WEEKLY', :day, '08:00:00', '18:00:00', TRUE, NOW(), NOW()
+          WHERE NOT EXISTS (
+            SELECT 1 FROM recurring_availability
+             WHERE host_id = :hid AND office_id = :oid AND recurrence_type = 'WEEKLY' AND day_of_week = :day
+               AND start_time = '08:00:00' AND end_time = '18:00:00')`,
         { replacements: { hid: host.id, oid: host.office_id, day } }
       );
     }
@@ -320,9 +324,12 @@ async function seedHostAvailability(infra) {
         end.setMinutes(end.getMinutes() + 60);
         
         await sequelize.query(
+          // Only the booked slots are unique, so ON CONFLICT DO NOTHING never fired for a free one and every run repeated it.
           `INSERT INTO time_slots (host_id, office_id, start_time, end_time, is_booked, slot_state)
-           VALUES (:hid, :oid, :start, :end, FALSE, 'AVAILABLE')
-           ON CONFLICT DO NOTHING`,
+           SELECT :hid, :oid, :start, :end, FALSE, 'AVAILABLE'
+            WHERE NOT EXISTS (
+              SELECT 1 FROM time_slots
+               WHERE host_id = :hid AND office_id = :oid AND start_time = :start AND end_time = :end)`,
           { replacements: { hid: host.id, oid: host.office_id, start: start.toISOString(), end: end.toISOString() } }
         );
       }
