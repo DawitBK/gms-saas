@@ -230,6 +230,16 @@ export function PortalShell({
     }
   };
 
+  // Keyboard twin of the drag: the arrow keys move the edge 16 px within the same 180-500 px bounds.
+  const handleSidebarResizeKey = (e: React.KeyboardEvent) => {
+    const step = e.key === "ArrowLeft" ? -16 : e.key === "ArrowRight" ? 16 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const newWidth = Math.max(180, Math.min(500, sidebarWidth + step));
+    setSidebarWidth(newWidth);
+    window.localStorage.setItem("gms-sidebar-width", String(newWidth));
+  };
+
   const handleSidebarResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -314,8 +324,16 @@ export function PortalShell({
 
           {/* Sidebar resize handle */}
           <div
-            className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-cyan-500/50 transition-colors"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuenow={sidebarWidth}
+            aria-valuemin={180}
+            aria-valuemax={500}
+            tabIndex={0}
+            className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-cyan-500/50 focus-visible:bg-cyan-500/50 focus-visible:outline-none transition-colors"
             onMouseDown={handleSidebarResize}
+            onKeyDown={handleSidebarResizeKey}
           />
 
           {/* Bottom: theme + signout — always visible, pinned */}

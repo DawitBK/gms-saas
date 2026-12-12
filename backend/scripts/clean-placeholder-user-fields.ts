@@ -19,11 +19,22 @@
 
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../src/infrastructure/database/sequelize';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const guardLib = require('../src/core/db/config/destructive-guard');
 
 const PLACEHOLDER = 'No phone on file';
 
 async function main(): Promise<void> {
-  const apply = process.argv.includes('--apply');
+  // Shared guard (src/core/db/config/destructive-guard.js): a dry run unless --execute (--apply still works); against production or a
+  // database named like "prod" it also needs I_UNDERSTAND_THIS_DESTROYS=<database>, a verified dump under 24 hours old (or --dump-first)
+  // and writes row counts before and after next to the dump.
+  const g = await guardLib.guard({
+    script: 'users-clean-placeholders',
+    level: guardLib.LEVELS.MODIFIES,
+    dryRunByDefault: true,
+    summary: 'sets users.phone back to empty where it holds exactly the sentence "No phone on file"',
+  });
+  const apply: boolean = g.execute;
   await sequelize.authenticate();
   const dbName = (sequelize.config as { database?: string }).database;
   console.log(`Database: ${dbName}  (NODE_ENV=${process.env.NODE_ENV})`);
@@ -41,11 +52,16 @@ async function main(): Promise<void> {
     })) as [unknown, { rowCount?: number }];
     console.log(`Cleaned: ${meta?.rowCount ?? 'unknown number of'} account(s).`);
   }
+  await g.finish();
   await sequelize.close();
 }
 
 main().catch(async (err) => {
-  console.error(err);
   await sequelize.close().catch(() => undefined);
+  if (err && err.name === 'GuardRefusal') {
+    console.error(err.message);
+    process.exit(2);
+  }
+  console.error(err);
   process.exit(1);
 });

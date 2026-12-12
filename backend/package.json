@@ -37,11 +37,16 @@
     "seed:time-slots:prod": "node scripts/seed-time-slots.js production",
     "db:audit:org": "node scripts/audit-org-integrity.js",
     "db:hard-reset": "node scripts/hard-reset-dev-db.js",
-    "db:fresh": "npm run db:wipe && npm run migrate && node scripts/run-sequelize-cli.js development db:seed --seed 000-core-seeder.js",
-    "db:wipe": "node scripts/wipe-db.js",
-    "db:wipe:prod": "node scripts/run-with-env.js production scripts/wipe-db.js",
-    "db:fresh:prod": "npm run db:wipe:prod && npm run migrate:prod && node scripts/run-sequelize-cli.js production db:seed --seed 000-core-seeder.js",
-    "db:prepare-fresh": "node scripts/prepare-fresh.js",
+    "db:destroy-all-tables": "node scripts/wipe-db.js",
+    "db:destroy-all-tables:prod": "node scripts/run-with-env.js production scripts/wipe-db.js",
+    "db:destroy-and-rebuild": "node scripts/db-destroy-and-rebuild.js development",
+    "db:destroy-and-rebuild:prod": "node scripts/db-destroy-and-rebuild.js production",
+    "db:destroy-schema-and-migrate": "node scripts/prepare-fresh.js",
+    "db:wipe": "node scripts/renamed-script.js db:wipe db:destroy-all-tables \"DROPS EVERY TABLE of the database\"",
+    "db:wipe:prod": "node scripts/renamed-script.js db:wipe:prod db:destroy-all-tables:prod \"DROPS EVERY TABLE of the production database\"",
+    "db:fresh": "node scripts/renamed-script.js db:fresh db:destroy-and-rebuild \"DROPS EVERY TABLE, then migrates and seeds again\"",
+    "db:fresh:prod": "node scripts/renamed-script.js db:fresh:prod db:destroy-and-rebuild:prod \"DROPS EVERY TABLE of the production database, then migrates and seeds again\"",
+    "db:prepare-fresh": "node scripts/renamed-script.js db:prepare-fresh db:destroy-schema-and-migrate \"DROPS THE WHOLE public SCHEMA and migrates\"",
     "seed:demo": "node scripts/run-sequelize-cli.js development db:seed --seed 003-demo-data-seeder.js",
     "simulate": "node scripts/simulation-engine.js",
     "simulate:cleanup": "node -e \"process.env.SIMULATION_CLEANUP='true'; require('./scripts/simulation-engine.js')\"",
@@ -115,6 +120,7 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "ws": "^8.23.1"
   }
 }

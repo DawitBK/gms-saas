@@ -259,7 +259,16 @@ export function BulkUploadOrgModal({
         {!results ? (
           <div className="space-y-6">
             <div
+              role="button"
+              tabIndex={0}
+              aria-label="Choose a file to import"
               onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}

@@ -33,6 +33,8 @@
 
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../src/infrastructure/database/sequelize';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const guardLib = require('../src/core/db/config/destructive-guard');
 import { REDACT_OTP_PAYLOAD_SQL } from '../src/infrastructure/events/outbox.repository';
 
 const STALE_AFTER_MINUTES = 60;
@@ -42,7 +44,13 @@ const TARGET = `
 `;
 
 async function main(): Promise<void> {
-  const apply = process.argv.includes('--apply');
+  const g = await guardLib.guard({
+    script: 'outbox-redact-otps',
+    level: guardLib.LEVELS.MODIFIES,
+    dryRunByDefault: true,
+    summary: 'removes one-time codes from outbox_events.payload (rows are kept, only the code keys are removed)',
+  });
+  const apply: boolean = g.execute;
   await sequelize.authenticate();
   const dbName = (sequelize.config as { database?: string }).database;
   console.log(`Database: ${dbName}  (NODE_ENV=${process.env.NODE_ENV})`);
@@ -75,10 +83,15 @@ async function main(): Promise<void> {
     console.log('\nNothing to redact.');
   }
 
+  await g.finish();
   await sequelize.close();
 }
 
 main().catch((err) => {
+  if (err && err.name === 'GuardRefusal') {
+    console.error(err.message);
+    process.exit(2);
+  }
   console.error('Redaction failed:', err);
   process.exit(1);
 });
