@@ -15,6 +15,7 @@ import { validateSendGridFromEmail } from './shared/services/sendgrid.service';
 import { UniFiAccessPollerService } from './modules/unifi-webhooks/unifi-access-poller.service';
 import { DetectStaleVisitsInteractor } from './modules/visits/use-cases/DetectStaleVisitsInteractor';
 import { VisitLifecycleSweeper } from './modules/visits/visit-lifecycle.sweeper';
+import { AvailabilityService } from './modules/scheduling/availability.service';
 import { licenseStore } from './modules/license/license.store';
 import './modules/auth/auth.events';
 import './modules/visits/visit.events';
@@ -143,6 +144,22 @@ const startServer = async () => {
       : null;
     const lifecycleSweepFirstRun = lifecycleSweepInterval ? setTimeout(runLifecycleSweep, 30_000) : null;
 
+    // Keeps every availability rule's bookable slots a full horizon ahead. A rule was only ever turned into slots when it was created or
+    // edited, for 45 days; without this a recurring rule went quiet 45 days after its last edit.
+    const availabilityService = new AvailabilityService();
+    const runSlotRollForward = () => {
+      availabilityService.rollForwardSlots()
+        .then((result) => logger.info({ ...result, module: 'availability', action: 'rollForwardSlots' }, 'Availability slots rolled forward'))
+        .catch((err: Error) => {
+          logger.error({ err, module: 'availability', action: 'rollForwardSlots' }, 'Availability roll-forward failed');
+          captureException(err, { module: 'availability', action: 'rollForwardSlots' });
+        });
+    };
+    const slotRollForwardInterval = appConfig.availability.rollForwardIntervalMs > 0
+      ? setInterval(runSlotRollForward, appConfig.availability.rollForwardIntervalMs)
+      : null;
+    const slotRollForwardFirstRun = slotRollForwardInterval ? setTimeout(runSlotRollForward, 45_000) : null;
+
     if (outboxInterval) {
       logger.info({ intervalMs: appConfig.outbox.pollIntervalMs }, 'Outbox polling enabled in API process');
     } else {
@@ -166,6 +183,8 @@ const startServer = async () => {
       if (staleVisitInterval) clearInterval(staleVisitInterval);
       if (lifecycleSweepInterval) clearInterval(lifecycleSweepInterval);
       if (lifecycleSweepFirstRun) clearTimeout(lifecycleSweepFirstRun);
+      if (slotRollForwardInterval) clearInterval(slotRollForwardInterval);
+      if (slotRollForwardFirstRun) clearTimeout(slotRollForwardFirstRun);
       licenseStore.stop();
       
       // 1. Stop External Pollers

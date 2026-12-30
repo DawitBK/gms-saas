@@ -108,6 +108,10 @@ export const envSchema = z.object({
   OUTBOX_POLL_INTERVAL_MS: z.string().default('5000').transform(Number),
   // How often the lifecycle sweeper looks for visits whose timed job never ran (host SLA, no-show, expiry). 0 turns it off.
   VISIT_SWEEP_INTERVAL_MS: z.string().default('120000').transform(Number),
+  // How many days ahead a host's availability rules are turned into bookable slots, and how often the job that keeps that window rolling forward
+  // runs (0 turns the job off; a rule then stops producing slots this many days after its last edit).
+  AVAILABILITY_HORIZON_DAYS: z.string().default('45').transform(Number).pipe(z.number().int().min(7).max(120)),
+  AVAILABILITY_ROLL_FORWARD_INTERVAL_MS: z.string().default('21600000').transform(Number),
   ENABLE_QUEUE_WORKERS: z.string().default('true').transform((value) => value === 'true'),
   ENABLE_OUTBOX_POLLING: z.string().default('true').transform((value) => value === 'true'),
   ENABLE_UNIFI_ACCESS_POLLING: z.string().default('false').transform((value) => value === 'true'),

@@ -15,6 +15,7 @@ import {
 import { requireActorOfficeId as requireAssignedOfficeId } from "../../shared/auth/scope-resolver";
 import { AvailabilityRepository } from "./availability.repository";
 import { logAudit } from "../../shared/services/audit.service";
+import { logger } from "../../core/logger/logger";
 
 type AvailabilityActor = { id: number; roles?: string[]; office_id?: number };
 
@@ -311,7 +312,7 @@ export class AvailabilityService {
       notes: payload.notes ?? null,
     });
 
-    await this.materializeRuleSlots(rule, payload.horizon_days ?? 45);
+    await this.materializeAndMark(rule, payload.horizon_days ?? appConfig.availability.horizonDays);
     await logAudit(
       actor.id,
       "AVAILABILITY_RULE_CREATE",
@@ -397,7 +398,7 @@ export class AvailabilityService {
 
     await this.repository.deleteFutureUnbookedSlotsForRule(ruleId);
 
-    await this.materializeRuleSlots(rule, payload.horizon_days ?? 45);
+    await this.materializeAndMark(rule, payload.horizon_days ?? appConfig.availability.horizonDays);
     await logAudit(
       actor.id,
       "AVAILABILITY_RULE_UPDATE",
@@ -911,32 +912,114 @@ export class AvailabilityService {
    * written again in the new zone. Booked slots are left exactly as they are, so nobody's appointment moves; the rule then reads in the new zone from
    * the next slot on. Returns how many rules were rebuilt.
    */
-  public async rebuildOfficeSlots(officeId: number, horizonDays = 45) {
+  public async rebuildOfficeSlots(officeId: number, horizonDays = appConfig.availability.horizonDays) {
     const rules = await this.repository.findRulesByOffice(Number(officeId));
     for (const rule of rules) {
       await this.repository.deleteFutureUnbookedSlotsForRule(Number((rule as any).id));
-      await this.materializeRuleSlots(rule, horizonDays);
+      await this.materializeAndMark(rule, horizonDays);
     }
     return rules.length;
   }
 
+  private rollingForward = false;
+
+  /**
+   * Keeps every rule's slots a full horizon ahead. A rule is turned into slots when it is created or edited, and only for the next
+   * `horizonDays`; without this, a recurring rule stopped producing bookable slots that many days after its last edit.
+   *
+   * For each rule it writes only the dates AFTER the last date already written (`slots_materialized_through`), and only slots that do not
+   * exist yet, so it never recreates a slot a host deliberately deleted inside the window and never touches one that is booked or changed.
+   * A rule that has no marker yet (every rule that existed before the marker) gets it from its latest existing slot, once.
+   * A failure on one rule is logged and the others carry on; the next run retries it. Safe to run any number of times.
+   */
+  public async rollForwardSlots(options: { horizonDays?: number; now?: Date } = {}) {
+    const result = { rules: 0, rolled: 0, upToDate: 0, slotsCreated: 0, failed: 0 };
+    if (this.rollingForward) return result;
+    this.rollingForward = true;
+    try {
+      const horizonDays = options.horizonDays ?? appConfig.availability.horizonDays;
+      const now = options.now ?? new Date();
+      const rules = await this.repository.findAllRules();
+      result.rules = rules.length;
+      for (const rule of rules as any[]) {
+        try {
+          const timezone = await this.resolveOfficeTimezone(rule.office_id ?? null);
+          const todayKey = this.getDateKeyInTimezone(now, timezone);
+          const endKey = this.addDaysToDateKey(todayKey, horizonDays);
+          let through: string | null = rule.slots_materialized_through ? String(rule.slots_materialized_through).slice(0, 10) : null;
+          if (!through) {
+            const latest = await this.repository.findLatestSlotStartForRule(Number(rule.id));
+            through = latest ? this.getDateKeyInTimezone(latest, timezone) : null;
+          }
+          if (through && through >= endKey) {
+            result.upToDate += 1;
+            if (!rule.slots_materialized_through) await this.repository.markRuleMaterialized(Number(rule.id), through);
+            continue;
+          }
+          const fromKey = through && through >= todayKey ? this.addDaysToDateKey(through, 1) : todayKey;
+          result.slotsCreated += await this.materializeDateRange(rule, timezone, fromKey, endKey, { createOnly: true, now });
+          await this.repository.markRuleMaterialized(Number(rule.id), endKey);
+          result.rolled += 1;
+        } catch (err) {
+          result.failed += 1;
+          logger.error({ err, ruleId: rule?.id, module: "availability", action: "rollForwardSlots" }, "Could not roll a rule's slots forward");
+        }
+      }
+      return result;
+    } finally {
+      this.rollingForward = false;
+    }
+  }
+
+  /** Writes a rule's slots for the horizon and records how far they go, so the roll-forward job continues from there. */
+  private async materializeAndMark(rule: any, horizonDays: number) {
+    await this.materializeRuleSlots(rule, horizonDays);
+    const timezone = await this.resolveOfficeTimezone(rule.office_id ?? null);
+    const endKey = this.addDaysToDateKey(this.getDateKeyInTimezone(new Date(), timezone), horizonDays);
+    await this.repository.markRuleMaterialized(Number(rule.id), endKey);
+  }
+
   private async materializeRuleSlots(rule: any, horizonDays: number) {
+    const officeTimezone = await this.resolveOfficeTimezone(
+      rule.office_id ?? null,
+    );
+    const todayKey = this.getDateKeyInTimezone(new Date(), officeTimezone);
+    await this.materializeDateRange(
+      rule,
+      officeTimezone,
+      todayKey,
+      this.addDaysToDateKey(todayKey, horizonDays),
+      { createOnly: false, now: new Date() },
+    );
+  }
+
+  /**
+   * Writes the slots of `rule` for every date from `fromKey` to `toKey` (office time zone, both included). With `createOnly` an existing slot
+   * is left exactly as it is; without it, an existing unbooked slot is set back to the rule's state (what an edit wants). Returns how many
+   * slots were created.
+   */
+  private async materializeDateRange(
+    rule: any,
+    officeTimezone: string,
+    fromKey: string,
+    toKey: string,
+    options: { createOnly: boolean; now: Date },
+  ): Promise<number> {
     const { DEFAULT_SLOT_DURATION_MINUTES } = VISIT_POLICY;
-    
+    let created = 0;
     // Resolve service duration if this availability rule has an associated service context
     // Rules themselves don't have service_id, but hosts can be assigned to services
     // For now, we'll use the default duration and let service-specific booking handle precise timing
     // In future enhancement, we could fetch all services for this host and create separate slots per service
     const slotDurationMinutes = DEFAULT_SLOT_DURATION_MINUTES;
     
-    const officeTimezone = await this.resolveOfficeTimezone(
-      rule.office_id ?? null,
-    );
-    const todayKey = this.getDateKeyInTimezone(new Date(), officeTimezone);
-    const now = new Date();
+    const now = options.now;
 
-    for (let offset = 0; offset <= horizonDays; offset += 1) {
-      const dateKey = this.addDaysToDateKey(todayKey, offset);
+    for (
+      let dateKey = fromKey;
+      dateKey <= toKey;
+      dateKey = this.addDaysToDateKey(dateKey, 1)
+    ) {
       if (!this.ruleMatchesDateKey(rule, dateKey)) {
         continue;
       }
@@ -979,7 +1062,7 @@ export class AvailabilityService {
         );
 
         if (existing) {
-          if (!(existing as any).is_booked) {
+          if (!options.createOnly && !(existing as any).is_booked) {
             await this.repository.updateSlot(existing, {
               availability_rule_id: rule.id,
               slot_state: slotState,
@@ -998,8 +1081,10 @@ export class AvailabilityService {
           is_booked: false,
           slot_state: slotState,
         });
+        created += 1;
       }
     }
+    return created;
   }
 
   private ruleMatchesDateKey(rule: any, dateKey: string) {
