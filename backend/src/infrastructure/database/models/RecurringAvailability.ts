@@ -14,6 +14,8 @@ export class RecurringAvailability extends Model {
   declare is_available: boolean;
   declare label: string | null;
   declare notes: string | null;
+  /** Last date (office time zone) whose slots have been written for this rule; the roll-forward job adds only dates after it. */
+  declare slots_materialized_through: string | null;
   declare readonly created_at: Date;
   declare readonly updated_at: Date;
 }
@@ -36,6 +38,7 @@ RecurringAvailability.init(
     is_available: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     label: { type: DataTypes.STRING, allowNull: true },
     notes: { type: DataTypes.TEXT, allowNull: true },
+    slots_materialized_through: { type: DataTypes.DATEONLY, allowNull: true },
   },
   {
     sequelize,

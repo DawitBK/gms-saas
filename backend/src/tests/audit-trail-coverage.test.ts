@@ -185,7 +185,7 @@ describe('audit trail coverage', () => {
       end_time: '10:00:00',
       is_available: true,
     };
-    (service as any).repository = { createRule: jest.fn(async () => createdRule) };
+    (service as any).repository = { createRule: jest.fn(async () => createdRule), markRuleMaterialized: jest.fn(async () => [1]) };
     jest.spyOn(service as any, 'resolveManagedHostId').mockResolvedValue(6);
     jest.spyOn(service as any, 'validatePatternPayload').mockReturnValue(undefined);
     jest.spyOn(service as any, 'requireHostById').mockResolvedValue({ id: 6, office_id: 1 });

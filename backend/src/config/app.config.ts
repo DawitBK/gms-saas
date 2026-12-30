@@ -181,6 +181,10 @@ export const appConfig = {
   visitSweep: {
     intervalMs: env.VISIT_SWEEP_INTERVAL_MS,
   },
+  availability: {
+    horizonDays: env.AVAILABILITY_HORIZON_DAYS,
+    rollForwardIntervalMs: env.AVAILABILITY_ROLL_FORWARD_INTERVAL_MS,
+  },
   background: {
     queueWorkersEnabled: env.ENABLE_QUEUE_WORKERS,
     outboxPollingEnabled: env.ENABLE_OUTBOX_POLLING,

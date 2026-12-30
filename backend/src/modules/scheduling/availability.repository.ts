@@ -95,6 +95,28 @@ export class AvailabilityRepository {
     });
   }
 
+  public async findAllRules() {
+    return RecurringAvailability.findAll({ order: [["id", "ASC"]] });
+  }
+
+  /** The start of the latest slot a rule produced (any state), or null; used once to fill in a rule that has no marker yet. */
+  public async findLatestSlotStartForRule(ruleId: number): Promise<Date | null> {
+    const latest = await TimeSlot.findOne({
+      attributes: ["start_time"],
+      where: { availability_rule_id: ruleId },
+      order: [["start_time", "DESC"]],
+    });
+    return latest ? new Date((latest as any).start_time) : null;
+  }
+
+  /** Record how far a rule's slots have been written. `silent` so this bookkeeping is not an edit of the rule. */
+  public async markRuleMaterialized(ruleId: number, dateKey: string) {
+    return RecurringAvailability.update(
+      { slots_materialized_through: dateKey },
+      { where: { id: ruleId }, silent: true },
+    );
+  }
+
   public async deleteRule(rule: RecurringAvailability) {
     return rule.destroy();
   }
