@@ -6,6 +6,6 @@
 |---|---|
 | Product | GMS |
 | Test suites | 94 passed / 94 total |
-| Tests | 875 passed / 875 total |
+| Tests | 877 passed / 877 total |
 | Failed | 0 |
 | Status | PASS |
