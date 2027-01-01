@@ -23,6 +23,7 @@ import {
 import PaginationControls from "@shared/components/PaginationControls";
 import { Field } from "@shared/components/ui/Field";
 import { toast } from "sonner";
+import { departmentLabel } from "@shared/lib/department-label";
 import clsx from "clsx";
 import { useHosts } from "@features/hosts/hooks";
 import type { ManagedServicesResponse } from "@features/management/api";
@@ -283,7 +284,7 @@ function AdminServicesContent() {
               <option value={0}>All Departments</option>
               {departmentsQuery.data
                 ?.filter((d: any) => !effectiveOfficeId || Number(d.office_id) === Number(effectiveOfficeId))
-                .map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                .map((d: any) => <option key={d.id} value={d.id}>{departmentLabel(d, Boolean(effectiveOfficeId))}</option>)}
             </select>
           </div>
 

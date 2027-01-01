@@ -27,6 +27,7 @@ import { DEFAULT_PAGE_SIZE } from "@shared/lib/pagination";
 import { toast } from "sonner";
 import { MetricCard } from "@shared/components/ui/MetricCard";
 import { VISIT_FILTER_STATUS_KEYS, isDecidableVisitStatus } from "@shared/lib/visit-statuses";
+import { approvalLabel } from "@shared/lib/approval-label";
 
 export default function HostVisitsPage() {
   const { open } = useManagementStore();
@@ -375,7 +376,7 @@ export default function HostVisitsPage() {
                                     <div className="space-y-2 text-xs text-slate-500">
                                       <p>
                                         Approval:{" "}
-                                        {visit.latest_approval?.status || "Awaiting"}
+                                        {approvalLabel(visit)}
                                       </p>
                                       <p>
                                         Credential:{" "}

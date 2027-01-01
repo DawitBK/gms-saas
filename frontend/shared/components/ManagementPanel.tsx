@@ -51,6 +51,7 @@ import {
   manualStatusOptions,
   readableVisitStatus,
 } from "@shared/lib/visit-statuses";
+import { approvalLabel } from "@shared/lib/approval-label";
 import {
   calculateHostStatsFromVisits,
   EMPTY_HOST_STATS,
@@ -677,8 +678,7 @@ export function ManagementPanel() {
                           Approval
                         </p>
                         <p className="text-sm text-slate-300">
-                          {visitData?.data?.latest_approval?.status ||
-                            "Awaiting review"}
+                          {approvalLabel(visitData?.data, "Awaiting review")}
                         </p>
                         <p className="text-xs text-slate-500">
                           {visitData?.data?.latest_approval?.reason ||
