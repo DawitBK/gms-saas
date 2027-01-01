@@ -80,12 +80,10 @@ export class ServiceController {
   public list = async (req: Request, res: Response): Promise<void> => {
     const query = req.query as Record<string, any>;
     const page = Number(query.page ?? 1);
-    // Use resolveLimit: for dropdown-style requests (no page specified), use dropdown mode
-    const hasPagination = query.page !== undefined || query.limit !== undefined;
-    const limit = resolveLimit(
-      query.limit,
-      hasPagination ? "paginated" : "dropdown",
-    );
+    // The same rule as departments and offices: a caller may ask for the whole list (up to DROPDOWN_LIMIT). The route's schema fills in page 1 and
+    // limit 20 when neither is sent, so telling the two kinds of request apart by what is missing never worked, and a list asked for with
+    // limit=2000 was cut at 200.
+    const limit = resolveLimit(query.limit, "dropdown");
     const officeId = query.office_id ? Number(query.office_id) : undefined;
     const includeArchived =
       String(query.include_archived ?? "false") === "true";
@@ -107,10 +105,6 @@ export class ServiceController {
       },
       this.getActor(req),
     );
-    if (!hasPagination) {
-      res.set("Cache-Control", "private, max-age=60, stale-while-revalidate=300");
-    }
-
     sendPaginated(res, result.services, {
       total: result.total,
       page: result.page,

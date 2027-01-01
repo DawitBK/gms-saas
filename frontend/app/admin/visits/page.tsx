@@ -48,6 +48,7 @@ import {
   manualStatusOptions,
   readableVisitStatus,
 } from "@shared/lib/visit-statuses";
+import { approvalLabel } from "@shared/lib/approval-label";
 import { formatDateTime, GMS_TIMEZONE } from "@shared/lib/datetime";
 import { statusWords, visitLabel } from "@shared/lib/visit-label";
 
@@ -668,8 +669,7 @@ export default function AdminVisitsPage() {
                                 Approval Status
                               </p>
                               <p className="font-semibold text-white">
-                                {visit.latest_approval?.status ??
-                                  "AWAITING DECISION"}
+                                {approvalLabel(visit, "AWAITING DECISION")}
                               </p>
                               {visit.latest_approval?.reason && (
                                 <p className="mt-1 text-slate-400 italic">
@@ -935,7 +935,7 @@ export default function AdminVisitsPage() {
                         </td>
                         <td className="px-4 py-4">
                           <p className="font-medium">
-                            {visit.latest_approval?.status ?? "AWAITING"}
+                            {approvalLabel(visit, "AWAITING")}
                           </p>
                           <p className="mt-1 text-xs text-slate-500 truncate max-w-[120px]">
                             {visit.latest_approval?.reason ?? "No notes"}
@@ -1179,8 +1179,7 @@ export default function AdminVisitsPage() {
                                         Approval
                                       </p>
                                       <p className="text-xs text-white font-medium">
-                                        {visit.latest_approval?.status ||
-                                          "Awaiting"}
+                                        {approvalLabel(visit)}
                                       </p>
                                       {visit.latest_approval?.reason && (
                                         <p className="mt-1 text-[10px] text-slate-500 italic truncate">

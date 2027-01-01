@@ -89,6 +89,8 @@ export const managementApi = {
         ...(officeId ? { office_id: officeId } : {}),
         include_archived: includeArchived,
         q: search,
+        // The screen pages and filters the list itself, so it needs all of it; without a limit the API sends the first 20.
+        limit: 2000,
       },
     });
     return {

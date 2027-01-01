@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import PaginationControls from "@shared/components/PaginationControls";
 import { DEFAULT_PAGE_SIZE } from "@shared/lib/pagination";
+import { departmentLabel } from "@shared/lib/department-label";
 import { useOffices, useDepartments, useServices } from "@features/catalog/hooks";
 import { useManagementStore } from "@state/management.store";
 import { clsx } from "clsx";
@@ -124,7 +125,7 @@ export default function AdminHostsPage() {
               <option value="">All departments</option>
               {(departments ?? []).map((department: any) => (
                 <option key={department.id} value={department.id}>
-                  {department.name}
+                  {departmentLabel(department, Boolean(officeId))}
                 </option>
               ))}
             </select>

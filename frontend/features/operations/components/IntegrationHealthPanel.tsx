@@ -139,7 +139,9 @@ export function IntegrationHealthPanel() {
     data.failures.webhook_events +
     data.failures.credentials +
     data.failures.approved_with_failed_credentials +
-    data.failures.unifi_reconciliation_pending;
+    data.failures.unifi_reconciliation_pending +
+    // Jobs that gave up in a background queue, e-mails among them. They were only in the table below, under a green "nominal".
+    data.queues.reduce((sum, q) => sum + q.failed, 0);
 
   return (
     <div className="space-y-8">
